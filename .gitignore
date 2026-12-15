@@ -1,0 +1,8 @@
+.idea/
+*.iml
+.DS_Store
+target/
+node_modules/
+dist/
+.env
+local.settings.json
