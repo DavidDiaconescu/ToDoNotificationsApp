@@ -1,45 +1,36 @@
 @startuml seq-create-task-stats
-title Create / complete task -> statistics (event streaming)
+title Task changes -> Kafka -> stats (and rebuilding state after a restart)
 
-actor User
-participant "Tasks MFE\n(browser)" as tasksMfe
-participant "nginx" as nginx
 participant "Gateway" as gateway
 participant "Task Service" as task
 database "PostgreSQL" as db
-queue "Kafka\ntopic task-events" as kafka
-participant "Stats Service\n(consumer group stats-service)" as stats
+queue "Kafka topic task-events\n(3 partitions, key = userId)" as kafka
+participant "Stats Service\nTaskEventsConsumer" as consumer
+participant "StatsStore\n(in memory)" as store
+participant "Notifications MFE" as notifMfe
 
-== Create task ==
-User -> tasksMfe : submit new task
-tasksMfe -> nginx : POST /api/tasks (Bearer JWT)
-nginx -> gateway : round-robin
-gateway -> task : POST /tasks
-task -> db : INSERT task
-task ->> kafka : TaskCreated {taskId, priority, createdAt}
-task --> gateway : 201 Created
-gateway --> tasksMfe : 201 Created (via nginx)
-
-== Complete task ==
-User -> tasksMfe : mark task as done
-tasksMfe -> nginx : PATCH /api/tasks/{id}/complete (Bearer JWT)
-nginx -> gateway : round-robin
+== Create / complete / delete ==
+gateway -> task : POST /tasks (X-User-Id)
+task -> db : INSERT
+task ->> kafka : TaskEvent {TASK_CREATED, taskId, userId, priority, timestamp}\nkey = userId -> all events of a user in one partition, in order
 gateway -> task : PATCH /tasks/{id}/complete
-task -> db : UPDATE task SET completed = true
-task ->> kafka : TaskCompleted {taskId, completedAt}
-task --> gateway : 200 OK
-gateway --> tasksMfe : 200 OK (via nginx)
+task -> db : UPDATE completed = true
+task ->> kafka : TaskEvent {TASK_COMPLETED, ...}
 
-== Asynchronous consumption ==
-kafka ->> stats : TaskCreated
-stats -> stats : created++
-kafka ->> stats : TaskCompleted
-stats -> stats : completed++
+kafka ->> consumer : records (consumer group stats-service)
+consumer -> store : apply(partition, offset, event)
+store -> store : skip if offset already applied\nupdate created / completed / deleted,\nlive tasks (active, byPriority)
 
-== Read statistics ==
-tasksMfe -> nginx : GET /api/stats (Bearer JWT)
-nginx -> gateway : round-robin
-gateway -> stats : GET /stats
-stats --> gateway : {created, completed}
-gateway --> tasksMfe : 200 OK {created, completed}
+== Read ==
+notifMfe -> gateway : GET /api/stats (Bearer jwt)
+gateway -> consumer : GET /stats/{userId}
+consumer --> gateway : {created, completed, deleted, active, byPriority}
+gateway --> notifMfe : 200
+
+== stats-service restarts (state lost) ==
+consumer -> kafka : join group, partitions assigned
+consumer -> kafka : ConsumerSeekAware: seekToBeginning(all partitions)
+kafka ->> consumer : replay every TaskEvent since the beginning\n(retention.ms = -1)
+consumer -> store : apply(...) for each event
+note over store : counters are identical to before the restart:\nthe event log is the source of truth
 @enduml

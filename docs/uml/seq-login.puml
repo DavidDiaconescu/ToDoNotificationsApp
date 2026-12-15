@@ -1,0 +1,48 @@
+@startuml seq-login
+title Register, login and an authenticated request (JWT)
+
+actor User
+participant "Shell\n(browser)" as shell
+participant "nginx" as nginx
+participant "Gateway\n(any instance)" as gateway
+participant "AuthService" as auth
+database "PostgreSQL\napp_user" as db
+
+== Register ==
+User -> shell : username + password
+shell -> nginx : POST /api/auth/register
+nginx -> gateway : round-robin
+gateway -> gateway : @Valid RegisterRequest (400 if invalid)
+gateway -> auth : register()
+auth -> db : exists by username?
+alt username taken
+    auth --> shell : 409 Conflict
+else new user
+    auth -> db : INSERT (BCrypt password hash)
+    auth --> shell : 201 {userId, username}
+end
+
+== Login ==
+shell -> nginx : POST /api/auth/login
+nginx -> gateway : round-robin
+gateway -> auth : login()
+auth -> db : find by username
+alt wrong username or password
+    auth --> shell : 401 Unauthorized
+else ok
+    auth -> auth : JwtService.generateToken\n(HS256, sub=userId, username, exp=24h)
+    auth --> shell : 200 {token, userId, username}
+    shell -> shell : store session in localStorage
+end
+
+== Any protected request (e.g. GET /api/tasks) ==
+shell -> nginx : GET /api/tasks\nAuthorization: Bearer <jwt>
+nginx -> gateway : round-robin (may be the other instance:\nsame secret, no server-side session)
+gateway -> gateway : JwtAuthenticationFilter validates signature + expiry
+alt invalid / expired
+    gateway --> shell : 401 -> shell fires auth:unauthorized -> login page
+else valid
+    gateway -> gateway : principal = AuthenticatedUser(userId, username)
+    gateway --> shell : forwards to task-service with X-User-Id (see next diagram)
+end
+@enduml

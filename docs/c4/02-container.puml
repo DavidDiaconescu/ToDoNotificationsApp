@@ -1,5 +1,5 @@
 @startuml container
-' C4 Level 2 - Containers. Everything runs as Docker Compose services.
+' C4 Level 2 - Containers. Every container below is a Docker Compose service.
 !include <C4/C4_Container>
 
 title Container Diagram - TODO Notifications App
@@ -7,45 +7,46 @@ title Container Diagram - TODO Notifications App
 Person(user, "User", "Uses the web app in a browser")
 
 System_Boundary(todo, "TODO Notifications App") {
-    Container(shell, "Shell", "React, Vite, Module Federation (host)", "Layout, login; composes the remote micro-frontends at runtime")
-    Container(tasksMfe, "Tasks MFE", "React, Module Federation (remote)", "Task list and create/complete UI; calls the REST API")
-    Container(notifMfe, "Notifications MFE", "React, @stomp/stompjs (remote)", "Shows real-time notifications received over WebSocket")
+    Container(nginx, "Load Balancer", "nginx", "Single entry point :80. Serves the micro-frontends, round-robins /api over 2 gateways, proxies /ws")
 
-    Container(nginx, "Load Balancer", "nginx", "Single entry point: serves the frontends, round-robins /api over the gateways, proxies /ws")
+    Container(shell, "Shell", "React 19, Vite, Module Federation host", "Login/register, JWT session, layout; loads the remotes at runtime")
+    Container(tasksMfe, "Tasks MFE", "React, Module Federation remote", "Task list, create, edit, complete, delete")
+    Container(notifMfe, "Notifications MFE", "React, @stomp/stompjs, remote", "Live notifications (toast + list) and statistics panel")
 
-    Container(gateway, "API Gateway (x2)", "Java 17, Spring Boot, Spring Security, jjwt", "Secured REST API: issues/validates JWTs and routes to the internal services")
+    Container(gateway, "API Gateway (x2)", "Java 17, Spring Boot 4, Spring Security, jjwt", "Public REST API: register/login (BCrypt, JWT HS256), validates JWTs, forwards to internal services with X-User-Id")
 
-    Container(taskService, "Task Service", "Java 17, Spring Boot, JPA", "Task CRUD; gets priority from the FaaS; publishes task events")
-    Container(notificationService, "Notification Service", "Java 17, Spring Boot, WebSocket/STOMP", "Consumes task messages and pushes notifications to browsers")
-    Container(statsService, "Stats Service", "Java 17, Spring Boot, Spring Kafka", "Consumes task events and maintains counters")
+    Container(taskService, "Task Service", "Java 17, Spring Boot 4, JPA", "Task CRUD per user; asks the FaaS for the priority; publishes notifications and events")
+    Container(notificationService, "Notification Service", "Java 17, Spring Boot 4, WebSocket/STOMP", "Consumes notifications from RabbitMQ and pushes them to /topic/notifications/{userId}; validates the JWT on STOMP CONNECT")
+    Container(statsService, "Stats Service", "Java 17, Spring Boot 4, Spring Kafka", "Per-user counters in memory, rebuilt by replaying task-events on start")
 
-    Container(priorityFn, "Priority Function", "Azure Functions v4, Node.js", "FaaS computePriority(deadline) -> HIGH / MEDIUM / LOW")
+    Container(priorityFn, "Priority Function", "Azure Functions v4, Node.js", "computePriority(deadline) -> HIGH (<=1 day) / MEDIUM (<=3 days) / LOW")
 
-    ContainerDb(postgres, "Task DB", "PostgreSQL 16", "Stores tasks")
-    ContainerQueue(rabbitmq, "Message Broker", "RabbitMQ 3", "Queue: task.notifications")
-    ContainerQueue(kafka, "Event Stream", "Apache Kafka 3.9 (KRaft)", "Topic: task-events (TaskCreated, TaskCompleted)")
+    ContainerDb(postgres, "Database", "PostgreSQL 16", "Tables app_user (gateway) and tasks (task-service)")
+    ContainerQueue(rabbitmq, "Message Broker", "RabbitMQ 3", "Topic exchange task.notifications -> queue notifications.queue (task.#)")
+    ContainerQueue(kafka, "Event Stream", "Apache Kafka 3.9 (KRaft)", "Topic task-events: 3 partitions, key = userId, unlimited retention")
 }
 
-Rel(user, nginx, "Opens app, calls API, subscribes", "HTTP / WebSocket")
+Rel(user, nginx, "Uses", "HTTP / WebSocket")
 Rel(nginx, shell, "/", "HTTP")
 Rel(nginx, tasksMfe, "/mfe/tasks/", "HTTP")
 Rel(nginx, notifMfe, "/mfe/notifications/", "HTTP")
-Rel(shell, tasksMfe, "Loads remoteEntry.js", "Module Federation")
-Rel(shell, notifMfe, "Loads remoteEntry.js", "Module Federation")
+Rel(shell, tasksMfe, "Loads remoteEntry.js, passes {token, userId, apiBaseUrl}", "Module Federation")
+Rel(shell, notifMfe, "Loads remoteEntry.js, passes {token, userId, apiBaseUrl}", "Module Federation")
 
-Rel(nginx, gateway, "/api/* (round-robin)", "HTTP/JSON")
+Rel(nginx, gateway, "/api/* (round-robin, failover)", "HTTP/JSON")
 Rel(nginx, notificationService, "/ws", "WebSocket")
 
-Rel(gateway, taskService, "Task operations", "HTTP/JSON")
-Rel(gateway, statsService, "Read statistics", "HTTP/JSON")
+Rel(gateway, postgres, "Users", "JDBC")
+Rel(gateway, taskService, "/tasks/* + X-User-Id", "HTTP/JSON")
+Rel(gateway, statsService, "/stats/{userId}", "HTTP/JSON")
 
-Rel(taskService, priorityFn, "computePriority(deadline)", "HTTP/JSON")
-Rel(taskService, postgres, "Reads/writes tasks", "JDBC")
-Rel(taskService, rabbitmq, "Publishes task notification", "AMQP")
-Rel(taskService, kafka, "Publishes TaskCreated / TaskCompleted", "Kafka protocol")
+Rel(taskService, priorityFn, "GET /api/computePriority (2s timeout, LOW fallback)", "HTTP/JSON")
+Rel(taskService, postgres, "Tasks", "JDBC")
+Rel(taskService, rabbitmq, "TaskNotification (task.created, ...)", "AMQP")
+Rel(taskService, kafka, "TaskEvent (TASK_CREATED, ...)", "Kafka")
 
-Rel(rabbitmq, notificationService, "Delivers task notification", "AMQP")
-Rel(kafka, statsService, "Delivers task events", "Kafka protocol")
+Rel(rabbitmq, notificationService, "notifications.queue", "AMQP")
+Rel(kafka, statsService, "task-events (group stats-service)", "Kafka")
 
 SHOW_LEGEND()
 @enduml

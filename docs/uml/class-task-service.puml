@@ -1,0 +1,120 @@
+@startuml class-task-service
+title Task Service - domain and main classes (com.todo.taskservice)
+
+skinparam classAttributeIconSize 0
+hide empty members
+
+package domain {
+  class Task <<Entity>> {
+    - id : Long
+    - userId : Long
+    - title : String
+    - description : String
+    - deadline : LocalDate
+    - priority : Priority
+    - completed : boolean
+    - createdAt : Instant
+    - updatedAt : Instant
+  }
+  enum Priority {
+    LOW
+    MEDIUM
+    HIGH
+  }
+}
+
+package dto {
+  class TaskRequest <<record>> {
+    title : String  {@NotBlank, max 100}
+    description : String  {max 1000}
+    deadline : LocalDate
+  }
+  class TaskResponse <<record>> {
+    id, userId, title, description,
+    deadline, priority, completed,
+    createdAt, updatedAt
+  }
+}
+
+package web {
+  class TaskController <<RestController>> {
+    + list(userId) : List<TaskResponse>
+    + get(userId, id) : TaskResponse
+    + create(userId, TaskRequest) : TaskResponse
+    + update(userId, id, TaskRequest) : TaskResponse
+    + complete(userId, id) : TaskResponse
+    + delete(userId, id)
+  }
+}
+
+package service {
+  class TaskService <<Service>> {
+    + findAll(userId)
+    + findOne(userId, id)
+    + create(userId, request)
+    + update(userId, id, request)
+    + complete(userId, id)
+    + delete(userId, id)
+    - load(userId, id) : Task
+  }
+  class TaskNotFoundException
+}
+
+package repository {
+  interface TaskRepository <<Spring Data JPA>> {
+    extends JpaRepository<Task, Long>
+    + findByUserIdOrderByCompletedAscDeadlineAscCreatedAtDesc(userId)
+    + findByIdAndUserId(id, userId)
+  }
+}
+
+package mapper {
+  class TaskMapper {
+    + toResponse(Task) : TaskResponse
+    + apply(TaskRequest, Task)
+  }
+}
+
+package client {
+  class PriorityClient {
+    + computePriority(LocalDate) : Priority
+  }
+}
+
+package messaging {
+  class TaskEventPublisher {
+    + publish(TaskEventType, Task)
+  }
+  enum TaskEventType {
+    TASK_CREATED
+    TASK_UPDATED
+    TASK_COMPLETED
+    TASK_DELETED
+    + routingKey() : String
+  }
+  class TaskNotification <<record>> {
+    type, taskId, userId, title, message, timestamp
+  }
+  class TaskEvent <<record>> {
+    eventType, taskId, userId, priority, timestamp
+  }
+}
+
+Task --> Priority
+TaskController --> TaskService
+TaskController ..> TaskRequest
+TaskController ..> TaskResponse
+TaskService --> TaskRepository
+TaskService --> TaskMapper
+TaskService --> PriorityClient
+TaskService --> TaskEventPublisher
+TaskService ..> TaskNotFoundException : throws
+TaskRepository ..> Task
+TaskMapper ..> Task
+TaskMapper ..> TaskResponse
+PriorityClient ..> Priority
+TaskEventPublisher ..> TaskNotification : RabbitMQ
+TaskEventPublisher ..> TaskEvent : Kafka
+TaskNotification --> TaskEventType
+TaskEvent --> TaskEventType
+@enduml

@@ -1,0 +1,36 @@
+@startuml component-task-service
+' C4 Level 3 - Components of the Task Service. Package com.todo.taskservice
+!include <C4/C4_Component>
+
+title Component Diagram - Task Service
+
+Container(gateway, "API Gateway", "Spring Boot", "Forwards /api/tasks with X-User-Id")
+ContainerDb(postgres, "Database", "PostgreSQL", "tasks")
+Container(priorityFn, "Priority Function", "Azure Functions", "computePriority(deadline)")
+ContainerQueue(rabbitmq, "RabbitMQ", "Exchange task.notifications", "")
+ContainerQueue(kafka, "Kafka", "Topic task-events", "")
+
+Container_Boundary(taskService, "Task Service") {
+    Component(controller, "TaskController", "REST (web)", "GET/POST /tasks, GET/PUT/DELETE /tasks/{id}, PATCH /tasks/{id}/complete")
+    Component(errors, "GlobalExceptionHandler", "@RestControllerAdvice", "404 for missing/foreign tasks, 400 validation")
+    Component(service, "TaskService", "Service", "Use cases; tasks are scoped to the user; recomputes priority when the deadline changes")
+    Component(mapper, "TaskMapper", "Mapper", "TaskRequest -> Task -> TaskResponse")
+    Component(repo, "TaskRepository", "Spring Data JPA", "Task entity")
+    Component(priorityClient, "PriorityClient", "RestClient", "2s timeout, falls back to LOW")
+    Component(publisher, "TaskEventPublisher", "RabbitTemplate + KafkaTemplate", "TaskNotification -> RabbitMQ, TaskEvent -> Kafka (best effort)")
+    Component(config, "RabbitConfig / KafkaConfig", "Configuration", "Topic exchange + JSON converter; NewTopic task-events (3 partitions)")
+}
+
+Rel(gateway, controller, "HTTP/JSON + X-User-Id")
+Rel(controller, service, "Uses")
+Rel(service, mapper, "Uses")
+Rel(service, repo, "Uses")
+Rel(service, priorityClient, "On create / deadline change")
+Rel(service, publisher, "After each change")
+Rel(repo, postgres, "JDBC")
+Rel(priorityClient, priorityFn, "GET /api/computePriority", "HTTP")
+Rel(publisher, rabbitmq, "task.created / updated / completed / deleted", "AMQP")
+Rel(publisher, kafka, "key = userId", "Kafka")
+
+SHOW_LEGEND()
+@enduml

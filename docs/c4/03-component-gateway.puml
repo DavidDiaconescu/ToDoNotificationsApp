@@ -1,33 +1,45 @@
 @startuml component-gateway
-' C4 Level 3 - Components of the API Gateway (Spring Boot). Package: com.todo.gateway
+' C4 Level 3 - Components of the API Gateway. Package com.todo.gateway
 !include <C4/C4_Component>
 
-title Component Diagram - API Gateway
+title Component Diagram - API Gateway (gateway-1 / gateway-2)
 
-Container(nginx, "Load Balancer", "nginx", "Round-robins /api/* across gateway-1 and gateway-2")
-Container(taskService, "Task Service", "Spring Boot", "Internal task API")
-Container(statsService, "Stats Service", "Spring Boot", "Internal statistics API")
+Container(nginx, "Load Balancer", "nginx", "Round-robin over both gateway instances")
+ContainerDb(postgres, "Database", "PostgreSQL", "app_user")
+Container(taskService, "Task Service", "Spring Boot", "Internal /tasks API")
+Container(statsService, "Stats Service", "Spring Boot", "Internal /stats API")
 
 Container_Boundary(gateway, "API Gateway") {
-    Component(securityConfig, "SecurityConfig", "Spring Security SecurityFilterChain", "Stateless, CSRF off; permits /api/auth/*, /api/ping, /actuator/health; everything else needs a JWT")
-    Component(jwtFilter, "JwtAuthenticationFilter", "OncePerRequestFilter", "Validates the Bearer token and sets the SecurityContext")
-    Component(jwtService, "JwtService", "jjwt", "Signs and parses HS256 tokens (security.jwt.secret)")
-    Component(authController, "AuthController", "REST controller", "POST /api/auth/login -> JWT")
-    Component(pingController, "PingController", "REST controller", "GET /api/ping -> {status, instance}; demonstrates load balancing")
-    Component(taskApi, "TaskApiController", "REST controller", "/api/tasks/*, /api/stats")
-    Component(serviceClients, "Service clients", "Spring RestClient", "HTTP clients for task-service (services.task.url) and stats-service (services.stats.url)")
+    Component(securityConfig, "SecurityConfig", "Spring Security filter chain", "Stateless, CSRF off. Public: /api/auth/*, /api/ping, /actuator/health. Rest: authenticated, 401 otherwise")
+    Component(jwtFilter, "JwtAuthenticationFilter", "OncePerRequestFilter", "Bearer token -> AuthenticatedUser(userId, username) in the SecurityContext")
+    Component(jwtService, "JwtService", "jjwt", "Issues/validates HS256 tokens: sub=userId, username, 24h expiry")
+
+    Component(authController, "AuthController", "REST", "POST /api/auth/register, POST /api/auth/login, GET /api/me")
+    Component(authService, "AuthService", "Service", "BCrypt hashing, unique usernames, login")
+    Component(userRepo, "AppUserRepository", "Spring Data JPA", "AppUser entity")
+
+    Component(taskApi, "TaskApiController", "REST", "/api/tasks CRUD (mirrors task-service)")
+    Component(statsApi, "StatsApiController", "REST", "GET /api/stats")
+    Component(pingController, "PingController", "REST", "GET /api/ping -> instance name (load balancing demo)")
+    Component(clients, "TaskServiceClient / StatsServiceClient", "RestClient (ServiceClientSupport)", "Forward with X-User-Id; pass status + body through")
+    Component(errors, "GlobalExceptionHandler", "@RestControllerAdvice", "400 / 401 / 409 / 503 as ApiError JSON")
 }
 
-Rel(nginx, securityConfig, "Every request passes the filter chain", "HTTP")
+Rel(nginx, securityConfig, "HTTP request", "HTTP")
 Rel(securityConfig, jwtFilter, "Runs")
-Rel(jwtFilter, jwtService, "Validates token with")
-Rel(securityConfig, authController, "Public")
-Rel(securityConfig, pingController, "Public")
-Rel(securityConfig, taskApi, "Authenticated")
-Rel(authController, jwtService, "Issues token with")
-Rel(taskApi, serviceClients, "Uses")
-Rel(serviceClients, taskService, "Calls", "HTTP/JSON")
-Rel(serviceClients, statsService, "Calls", "HTTP/JSON")
+Rel(jwtFilter, jwtService, "Validates token")
+Rel(securityConfig, authController, "Dispatches")
+Rel(securityConfig, taskApi, "Dispatches (authenticated)")
+Rel(securityConfig, statsApi, "Dispatches (authenticated)")
+Rel(securityConfig, pingController, "Dispatches")
+Rel(authController, authService, "Uses")
+Rel(authService, userRepo, "Uses")
+Rel(authService, jwtService, "Issues token")
+Rel(userRepo, postgres, "Reads/writes", "JDBC")
+Rel(taskApi, clients, "Uses")
+Rel(statsApi, clients, "Uses")
+Rel(clients, taskService, "Calls", "HTTP/JSON")
+Rel(clients, statsService, "Calls", "HTTP/JSON")
 
 SHOW_LEGEND()
 @enduml

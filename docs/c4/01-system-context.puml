@@ -6,11 +6,11 @@
 
 title System Context - TODO Notifications App
 
-Person(user, "User", "Manages personal tasks and receives real-time notifications in the browser.")
+Person(user, "User", "Registers, manages personal tasks and gets real-time notifications in the browser.")
 
-System(todo, "TODO Notifications App", "Lets users create and complete tasks, computes task priority, pushes real-time notifications and keeps task statistics.")
+System(todo, "TODO Notifications App", "Secured task management: computes task priority (serverless function), pushes live notifications over WebSocket and keeps per-user statistics. Runs entirely in Docker Compose.")
 
-Rel(user, todo, "Logs in, manages tasks, receives notifications", "HTTPS / WebSocket (STOMP)")
+Rel(user, todo, "Registers, logs in, manages tasks, receives notifications", "HTTP (REST, JWT) / WebSocket (STOMP)")
 
 SHOW_LEGEND()
 @enduml
