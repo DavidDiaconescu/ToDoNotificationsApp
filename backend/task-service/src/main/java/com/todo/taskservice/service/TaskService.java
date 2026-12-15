@@ -1,6 +1,6 @@
 package com.todo.taskservice.service;
 
-import com.todo.taskservice.domain.Priority;
+import com.todo.taskservice.client.PriorityClient;
 import com.todo.taskservice.domain.Task;
 import com.todo.taskservice.dto.TaskRequest;
 import com.todo.taskservice.dto.TaskResponse;
@@ -9,7 +9,9 @@ import com.todo.taskservice.repository.TaskRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -17,6 +19,7 @@ public class TaskService {
 
     private final TaskRepository repository;
     private final TaskMapper mapper;
+    private final PriorityClient priorityClient;
 
     public List<TaskResponse> findAll(Long userId) {
         return repository.findByUserIdOrderByCompletedAscDeadlineAscCreatedAtDesc(userId).stream()
@@ -32,13 +35,17 @@ public class TaskService {
         Task task = new Task();
         task.setUserId(userId);
         mapper.apply(request, task);
-        task.setPriority(Priority.LOW);
+        task.setPriority(priorityClient.computePriority(task.getDeadline()));
         return mapper.toResponse(repository.save(task));
     }
 
     public TaskResponse update(Long userId, Long id, TaskRequest request) {
         Task task = load(userId, id);
+        LocalDate previousDeadline = task.getDeadline();
         mapper.apply(request, task);
+        if (!Objects.equals(previousDeadline, task.getDeadline())) {
+            task.setPriority(priorityClient.computePriority(task.getDeadline()));
+        }
         return mapper.toResponse(repository.save(task));
     }
 
