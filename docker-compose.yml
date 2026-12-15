@@ -4,6 +4,9 @@
 
 name: todo-notifications
 
+# One secret for everything that issues or validates JWTs (both gateways + notification-service)
+x-jwt-secret: &jwt-secret ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+
 x-spring-healthcheck: &spring-healthcheck
   interval: 10s
   timeout: 5s
@@ -18,7 +21,7 @@ x-gateway: &gateway
     SERVICES_TASK_URL: http://task-service:8081
     SERVICES_STATS_URL: http://stats-service:8083
     SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/todo
-    JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+    JWT_SECRET: *jwt-secret
   depends_on:
     postgres: { condition: service_healthy }
     task-service: { condition: service_healthy }
@@ -88,6 +91,12 @@ services:
     platform: linux/amd64 # official Azure Functions images are amd64-only (runs via Rosetta on Apple Silicon)
     profiles: [app]
     ports: ["7071:80"] # direct access for testing: http://localhost:7071/api/computePriority
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost/api/computePriority?deadline=2030-01-01T00:00:00Z"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   # ---------------------------------------------------------------- backend
   task-service:
@@ -103,7 +112,7 @@ services:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
       kafka: { condition: service_healthy }
-      priority-function: { condition: service_started }
+      priority-function: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "curl", "-fs", "http://localhost:8081/actuator/health"]
       <<: *spring-healthcheck
@@ -114,6 +123,7 @@ services:
     profiles: [app]
     environment:
       SPRING_RABBITMQ_HOST: rabbitmq
+      JWT_SECRET: *jwt-secret
     depends_on:
       rabbitmq: { condition: service_healthy }
     healthcheck:
