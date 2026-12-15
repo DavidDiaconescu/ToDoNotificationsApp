@@ -1,0 +1,45 @@
+@startuml seq-create-task-stats
+title Create / complete task -> statistics (event streaming)
+
+actor User
+participant "Tasks MFE\n(browser)" as tasksMfe
+participant "nginx" as nginx
+participant "Gateway" as gateway
+participant "Task Service" as task
+database "PostgreSQL" as db
+queue "Kafka\ntopic task-events" as kafka
+participant "Stats Service\n(consumer group stats-service)" as stats
+
+== Create task ==
+User -> tasksMfe : submit new task
+tasksMfe -> nginx : POST /api/tasks (Bearer JWT)
+nginx -> gateway : round-robin
+gateway -> task : POST /tasks
+task -> db : INSERT task
+task ->> kafka : TaskCreated {taskId, priority, createdAt}
+task --> gateway : 201 Created
+gateway --> tasksMfe : 201 Created (via nginx)
+
+== Complete task ==
+User -> tasksMfe : mark task as done
+tasksMfe -> nginx : PATCH /api/tasks/{id}/complete (Bearer JWT)
+nginx -> gateway : round-robin
+gateway -> task : PATCH /tasks/{id}/complete
+task -> db : UPDATE task SET completed = true
+task ->> kafka : TaskCompleted {taskId, completedAt}
+task --> gateway : 200 OK
+gateway --> tasksMfe : 200 OK (via nginx)
+
+== Asynchronous consumption ==
+kafka ->> stats : TaskCreated
+stats -> stats : created++
+kafka ->> stats : TaskCompleted
+stats -> stats : completed++
+
+== Read statistics ==
+tasksMfe -> nginx : GET /api/stats (Bearer JWT)
+nginx -> gateway : round-robin
+gateway -> stats : GET /stats
+stats --> gateway : {created, completed}
+gateway --> tasksMfe : 200 OK {created, completed}
+@enduml

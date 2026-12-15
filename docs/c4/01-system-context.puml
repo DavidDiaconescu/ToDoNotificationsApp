@@ -1,0 +1,16 @@
+@startuml system-context
+' C4 Level 1 - System Context
+' Uses the C4-PlantUML library bundled with PlantUML (stdlib). Online alternative:
+' !include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+!include <C4/C4_Context>
+
+title System Context - TODO Notifications App
+
+Person(user, "User", "Manages personal tasks and receives real-time notifications in the browser.")
+
+System(todo, "TODO Notifications App", "Lets users create and complete tasks, computes task priority, pushes real-time notifications and keeps task statistics.")
+
+Rel(user, todo, "Logs in, manages tasks, receives notifications", "HTTPS / WebSocket (STOMP)")
+
+SHOW_LEGEND()
+@enduml

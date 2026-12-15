@@ -1,0 +1,33 @@
+@startuml component-gateway
+' C4 Level 3 - Components of the API Gateway (Spring Boot). Package: com.todo.gateway
+!include <C4/C4_Component>
+
+title Component Diagram - API Gateway
+
+Container(nginx, "Load Balancer", "nginx", "Round-robins /api/* across gateway-1 and gateway-2")
+Container(taskService, "Task Service", "Spring Boot", "Internal task API")
+Container(statsService, "Stats Service", "Spring Boot", "Internal statistics API")
+
+Container_Boundary(gateway, "API Gateway") {
+    Component(securityConfig, "SecurityConfig", "Spring Security SecurityFilterChain", "Stateless, CSRF off; permits /api/auth/*, /api/ping, /actuator/health; everything else needs a JWT")
+    Component(jwtFilter, "JwtAuthenticationFilter", "OncePerRequestFilter", "Validates the Bearer token and sets the SecurityContext")
+    Component(jwtService, "JwtService", "jjwt", "Signs and parses HS256 tokens (security.jwt.secret)")
+    Component(authController, "AuthController", "REST controller", "POST /api/auth/login -> JWT")
+    Component(pingController, "PingController", "REST controller", "GET /api/ping -> {status, instance}; demonstrates load balancing")
+    Component(taskApi, "TaskApiController", "REST controller", "/api/tasks/*, /api/stats")
+    Component(serviceClients, "Service clients", "Spring RestClient", "HTTP clients for task-service (services.task.url) and stats-service (services.stats.url)")
+}
+
+Rel(nginx, securityConfig, "Every request passes the filter chain", "HTTP")
+Rel(securityConfig, jwtFilter, "Runs")
+Rel(jwtFilter, jwtService, "Validates token with")
+Rel(securityConfig, authController, "Public")
+Rel(securityConfig, pingController, "Public")
+Rel(securityConfig, taskApi, "Authenticated")
+Rel(authController, jwtService, "Issues token with")
+Rel(taskApi, serviceClients, "Uses")
+Rel(serviceClients, taskService, "Calls", "HTTP/JSON")
+Rel(serviceClients, statsService, "Calls", "HTTP/JSON")
+
+SHOW_LEGEND()
+@enduml

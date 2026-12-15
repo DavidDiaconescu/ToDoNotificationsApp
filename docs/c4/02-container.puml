@@ -1,0 +1,51 @@
+@startuml container
+' C4 Level 2 - Containers. Everything runs as Docker Compose services.
+!include <C4/C4_Container>
+
+title Container Diagram - TODO Notifications App
+
+Person(user, "User", "Uses the web app in a browser")
+
+System_Boundary(todo, "TODO Notifications App") {
+    Container(shell, "Shell", "React, Vite, Module Federation (host)", "Layout, login; composes the remote micro-frontends at runtime")
+    Container(tasksMfe, "Tasks MFE", "React, Module Federation (remote)", "Task list and create/complete UI; calls the REST API")
+    Container(notifMfe, "Notifications MFE", "React, @stomp/stompjs (remote)", "Shows real-time notifications received over WebSocket")
+
+    Container(nginx, "Load Balancer", "nginx", "Single entry point: serves the frontends, round-robins /api over the gateways, proxies /ws")
+
+    Container(gateway, "API Gateway (x2)", "Java 17, Spring Boot, Spring Security, jjwt", "Secured REST API: issues/validates JWTs and routes to the internal services")
+
+    Container(taskService, "Task Service", "Java 17, Spring Boot, JPA", "Task CRUD; gets priority from the FaaS; publishes task events")
+    Container(notificationService, "Notification Service", "Java 17, Spring Boot, WebSocket/STOMP", "Consumes task messages and pushes notifications to browsers")
+    Container(statsService, "Stats Service", "Java 17, Spring Boot, Spring Kafka", "Consumes task events and maintains counters")
+
+    Container(priorityFn, "Priority Function", "Azure Functions v4, Node.js", "FaaS computePriority(deadline) -> HIGH / MEDIUM / LOW")
+
+    ContainerDb(postgres, "Task DB", "PostgreSQL 16", "Stores tasks")
+    ContainerQueue(rabbitmq, "Message Broker", "RabbitMQ 3", "Queue: task.notifications")
+    ContainerQueue(kafka, "Event Stream", "Apache Kafka 3.9 (KRaft)", "Topic: task-events (TaskCreated, TaskCompleted)")
+}
+
+Rel(user, nginx, "Opens app, calls API, subscribes", "HTTP / WebSocket")
+Rel(nginx, shell, "/", "HTTP")
+Rel(nginx, tasksMfe, "/mfe/tasks/", "HTTP")
+Rel(nginx, notifMfe, "/mfe/notifications/", "HTTP")
+Rel(shell, tasksMfe, "Loads remoteEntry.js", "Module Federation")
+Rel(shell, notifMfe, "Loads remoteEntry.js", "Module Federation")
+
+Rel(nginx, gateway, "/api/* (round-robin)", "HTTP/JSON")
+Rel(nginx, notificationService, "/ws", "WebSocket")
+
+Rel(gateway, taskService, "Task operations", "HTTP/JSON")
+Rel(gateway, statsService, "Read statistics", "HTTP/JSON")
+
+Rel(taskService, priorityFn, "computePriority(deadline)", "HTTP/JSON")
+Rel(taskService, postgres, "Reads/writes tasks", "JDBC")
+Rel(taskService, rabbitmq, "Publishes task notification", "AMQP")
+Rel(taskService, kafka, "Publishes TaskCreated / TaskCompleted", "Kafka protocol")
+
+Rel(rabbitmq, notificationService, "Delivers task notification", "AMQP")
+Rel(kafka, statsService, "Delivers task events", "Kafka protocol")
+
+SHOW_LEGEND()
+@enduml

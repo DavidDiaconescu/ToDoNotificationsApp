@@ -1,0 +1,44 @@
+@startuml seq-create-task-notification
+title Create task -> real-time notification
+
+actor User
+participant "Tasks MFE\n(browser)" as tasksMfe
+participant "Notifications MFE\n(browser)" as notifMfe
+participant "nginx" as nginx
+participant "Gateway\n(gateway-1 | gateway-2)" as gateway
+participant "Task Service" as task
+participant "Priority Function\n(Azure Functions)" as fn
+database "PostgreSQL" as db
+queue "RabbitMQ\ntask.notifications" as rabbit
+participant "Notification Service" as notif
+
+== Subscribe (on app load, after login) ==
+notifMfe -> nginx : WebSocket upgrade /ws
+nginx -> notif : proxy /ws (Upgrade)
+notifMfe -> notif : STOMP SUBSCRIBE /topic/notifications
+
+== Create task ==
+User -> tasksMfe : fill in title + deadline, submit
+tasksMfe -> nginx : POST /api/tasks\nAuthorization: Bearer <JWT>
+nginx -> gateway : round-robin
+gateway -> gateway : JwtAuthenticationFilter validates JWT
+alt invalid / missing token
+    gateway --> nginx : 401 Unauthorized
+    nginx --> tasksMfe : 401
+else valid token
+    gateway -> task : POST /tasks
+    task -> fn : GET /api/computePriority?deadline=ISO
+    fn --> task : {deadline, priority: HIGH|MEDIUM|LOW}
+    task -> db : INSERT task (priority)
+    db --> task : id
+    task ->> rabbit : publish TaskNotification {taskId, title, priority}
+    task --> gateway : 201 Created {task}
+    gateway --> nginx : 201 Created
+    nginx --> tasksMfe : 201 Created
+    tasksMfe --> User : task appears in list
+
+    rabbit ->> notif : deliver message
+    notif ->> notifMfe : STOMP MESSAGE /topic/notifications
+    notifMfe --> User : shows "Task created" notification
+end
+@enduml
