@@ -17,8 +17,10 @@ x-gateway: &gateway
   environment: &gateway-env
     SERVICES_TASK_URL: http://task-service:8081
     SERVICES_STATS_URL: http://stats-service:8083
+    SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/todo
     JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
   depends_on:
+    postgres: { condition: service_healthy }
     task-service: { condition: service_healthy }
     stats-service: { condition: service_healthy }
   healthcheck:
