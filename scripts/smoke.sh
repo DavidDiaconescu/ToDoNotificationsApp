@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # End-to-end smoke test through nginx (the single public entry point).
 #   register -> login -> create -> list -> complete -> stats -> delete -> stats
+#   + WebSocket handshake, and (if Node.js is installed) a live STOMP notification
 # Usage: scripts/smoke.sh [base-url]        (default http://localhost)
-# Requires: curl, python3 (for JSON parsing)
+# Requires: curl, python3 (JSON parsing); optional: node 22+ (notification check)
 set -uo pipefail
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 
 BASE=${1:-http://localhost}
 USER_NAME="smoke$(date +%s)"
@@ -63,30 +65,48 @@ call POST /api/auth/login "{\"username\":\"$USER_NAME\",\"password\":\"$PASSWORD
 check "POST /api/auth/login" 200 "$STATUS"
 TOKEN=$(echo "$BODY" | json "d['token']")
 
-echo "5. create task (deadline today -> FaaS computes HIGH)"
+echo "5. WebSocket"
+WS_STATUS=$(curl -s -o /dev/null -w '%{http_code}' --http1.1 --max-time 3 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+  -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$BASE/ws")
+check "WebSocket handshake /ws" 101 "$WS_STATUS"
+WS_LOG=/tmp/smoke-ws.$$
+if command -v node >/dev/null; then
+  # listen for 1 notification in the background (RabbitMQ -> notification-service -> STOMP)
+  node "$SCRIPT_DIR/ws-listen.mjs" "$TOKEN" --url "$(echo "$BASE" | sed 's/^http/ws/')/ws" --count 1 --timeout 15 > "$WS_LOG" 2>&1 &
+  WS_PID=$!
+  sleep 1.5
+fi
+
+echo "6. create task (deadline today -> FaaS computes HIGH)"
 call POST /api/tasks "{\"title\":\"Smoke test task\",\"description\":\"created by smoke.sh\",\"deadline\":\"$(date +%F)\"}"
 check "POST /api/tasks" 201 "$STATUS"
 TASK_ID=$(echo "$BODY" | json "d['id']")
 check "priority from Azure Function" HIGH "$(echo "$BODY" | json "d['priority']")"
 call POST /api/tasks '{"title":""}'
 check "validation error" 400 "$STATUS"
+if [ -n "${WS_PID:-}" ]; then
+  wait "$WS_PID"; WS_EXIT=$?
+  check "live notification received over WebSocket" 0 "$WS_EXIT"
+  grep notification: "$WS_LOG" | sed 's/^/        /'
+  rm -f "$WS_LOG"
+fi
 
-echo "6. list"
+echo "7. list"
 call GET /api/tasks
 check "GET /api/tasks" 200 "$STATUS"
 check "list contains the task" 1 "$(echo "$BODY" | json "len([t for t in d if t['id'] == $TASK_ID])")"
 
-echo "7. complete"
+echo "8. complete"
 call PATCH "/api/tasks/$TASK_ID/complete"
 check "PATCH /api/tasks/{id}/complete" 200 "$STATUS"
 check "task completed" True "$(echo "$BODY" | json "d['completed']")"
 
-echo "8. stats (Kafka -> stats-service)"
+echo "9. stats (Kafka -> stats-service)"
 wait_stat created 1
 wait_stat completed 1
 wait_stat active 0
 
-echo "9. delete"
+echo "10. delete"
 call DELETE "/api/tasks/$TASK_ID"
 check "DELETE /api/tasks/{id}" 204 "$STATUS"
 call GET "/api/tasks/$TASK_ID"
