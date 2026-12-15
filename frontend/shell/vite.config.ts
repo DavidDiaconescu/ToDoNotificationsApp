@@ -6,6 +6,11 @@ import { defineConfig } from 'vite'
 const tasksEntry = process.env.TASKS_MFE_ENTRY ?? 'http://localhost:5174/remoteEntry.js'
 const notificationsEntry = process.env.NOTIFICATIONS_MFE_ENTRY ?? 'http://localhost:5175/remoteEntry.js'
 
+// Dev proxy targets. Locally run services: gateway :8080, notification-service :8082.
+// Against the full Docker system use API_TARGET=http://localhost WS_TARGET=http://localhost
+const apiTarget = process.env.API_TARGET ?? 'http://localhost:8080'
+const wsTarget = process.env.WS_TARGET ?? 'http://localhost:8082'
+
 export default defineConfig({
   devtools: {
     apply: 'serve',
@@ -38,7 +43,14 @@ export default defineConfig({
       dts: false,
     }),
   ],
-  server: { port: 5173, strictPort: true },
+  server: {
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      '/api': { target: apiTarget, changeOrigin: true },
+      '/ws': { target: wsTarget, ws: true, changeOrigin: true },
+    },
+  },
   preview: { port: 5173, strictPort: true },
   build: { target: 'esnext' },
 })

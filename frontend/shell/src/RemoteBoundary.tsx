@@ -3,7 +3,7 @@ import { Component, type ReactNode } from 'react'
 type Props = { name: string; children: ReactNode }
 type State = { failed: boolean }
 
-// Keeps the shell usable when one remote micro-frontend is down.
+/** Keeps the shell usable when one remote micro-frontend cannot be loaded. */
 export default class RemoteBoundary extends Component<Props, State> {
   state: State = { failed: false }
 
@@ -12,6 +12,8 @@ export default class RemoteBoundary extends Component<Props, State> {
   }
 
   render() {
-    return this.state.failed ? <p role="alert">{this.props.name} is unavailable.</p> : this.props.children
+    return this.state.failed
+      ? <div className="card error" role="alert">{this.props.name} is currently unavailable.</div>
+      : this.props.children
   }
 }
