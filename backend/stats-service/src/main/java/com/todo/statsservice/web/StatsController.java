@@ -1,19 +1,21 @@
 package com.todo.statsservice.web;
 
+import com.todo.statsservice.stats.StatsResponse;
+import com.todo.statsservice.stats.StatsStore;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.Map;
-
-/**
- * Placeholder: internal stats API (called only by the gateway).
- * TODO: return real counters maintained by the Kafka consumer.
- */
+/** Internal API, called only by the gateway (which takes the user id from the JWT). */
 @RestController
+@RequiredArgsConstructor
 public class StatsController {
 
-    @GetMapping("/stats")
-    public Map<String, Long> stats() {
-        return Map.of("created", 0L, "completed", 0L);
+    private final StatsStore store;
+
+    @GetMapping("/stats/{userId}")
+    public StatsResponse stats(@PathVariable Long userId) {
+        return store.forUser(userId);
     }
 }
