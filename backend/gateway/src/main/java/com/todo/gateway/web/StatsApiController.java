@@ -17,6 +17,6 @@ public class StatsApiController {
 
     @GetMapping("/api/stats")
     public ResponseEntity<byte[]> myStats(@AuthenticationPrincipal AuthenticatedUser user) {
-        return stats.statsFor(user.userId());
+        return stats.statsFor(user.id());
     }
 }

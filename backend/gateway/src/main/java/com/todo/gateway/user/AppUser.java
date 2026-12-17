@@ -27,6 +27,7 @@ public class AppUser {
     @Column(nullable = false, unique = true, length = 50)
     private String username;
 
+    /** BCrypt hash (60 characters, starts with "$2a$10$"); never the raw password. */
     @Column(nullable = false)
     private String passwordHash;
 

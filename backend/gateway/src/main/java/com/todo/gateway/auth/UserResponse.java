@@ -1,4 +1,4 @@
 package com.todo.gateway.auth;
 
-public record UserResponse(Long userId, String username) {
+public record UserResponse(Long id, String username) {
 }

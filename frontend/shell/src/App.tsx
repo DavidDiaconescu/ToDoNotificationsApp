@@ -30,10 +30,17 @@ export default function App() {
     return () => window.removeEventListener(EVENTS.unauthorized, logout)
   }, [logout])
 
-  // Validate a stored token once at startup (e.g. expired after 24h)
+  // Validate a stored token once at startup (e.g. the secret was rotated): a 401 logs out
   useEffect(() => {
     if (loadSession()) me().catch(() => undefined)
   }, [])
+
+  // Log out when the token expires while the page is open
+  useEffect(() => {
+    if (!session) return
+    const timer = window.setTimeout(logout, Math.max(0, session.expiresAt - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [session, logout])
 
   if (!session) {
     return route === '/register' ? <RegisterPage onLogin={handleLogin} /> : <LoginPage onLogin={handleLogin} />

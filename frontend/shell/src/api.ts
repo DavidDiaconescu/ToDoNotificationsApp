@@ -29,23 +29,42 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     window.dispatchEvent(new CustomEvent(EVENTS.unauthorized))
   }
   if (!response.ok) {
+    // ApiError {message, fieldErrors} for business errors, RFC 9457 ProblemDetail {detail} for 401/403
     const body = await response.json().catch(() => null)
-    throw new ApiError(response.status, body?.message ?? `Request failed (${response.status})`, body?.fieldErrors ?? {})
+    const message = body?.message ?? body?.detail ?? `Request failed (${response.status})`
+    throw new ApiError(response.status, message, body?.fieldErrors ?? {})
   }
   return (response.status === 204 ? undefined : await response.json()) as T
 }
 
-export function login(username: string, password: string) {
-  return apiFetch<Session>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) })
+/** Returned by both register and login. */
+type AuthResult = {
+  token: string
+  tokenType: 'Bearer'
+  expiresIn: number // seconds
+  user: { id: number; username: string }
 }
 
-export function register(username: string, password: string) {
-  return apiFetch<{ userId: number; username: string }>('/api/auth/register', {
-    method: 'POST',
-    body: JSON.stringify({ username, password }),
-  })
+function toSession(result: AuthResult): Session {
+  return {
+    token: result.token,
+    expiresAt: Date.now() + result.expiresIn * 1000,
+    userId: result.user.id,
+    username: result.user.username,
+  }
+}
+
+export async function login(username: string, password: string): Promise<Session> {
+  const body = JSON.stringify({ username, password })
+  return toSession(await apiFetch<AuthResult>('/api/auth/login', { method: 'POST', body }))
+}
+
+/** Registration also returns a token, so the user is signed in right away. */
+export async function register(username: string, password: string): Promise<Session> {
+  const body = JSON.stringify({ username, password })
+  return toSession(await apiFetch<AuthResult>('/api/auth/register', { method: 'POST', body }))
 }
 
 export function me() {
-  return apiFetch<{ userId: number; username: string }>('/api/me')
+  return apiFetch<{ id: number; username: string }>('/api/me')
 }

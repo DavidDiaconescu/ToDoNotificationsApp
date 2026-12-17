@@ -28,7 +28,7 @@ Diagrams: `docs/c4/*.puml` (context, container, gateway + task-service component
 
 | Service | Path | Port | Key classes / notes |
 |---|---|---|---|
-| gateway (x2) | `backend/gateway` | 8080 | `SecurityConfig`, `JwtAuthenticationFilter`, `JwtService` (HS256, 24h, sub=userId, claim username), `AuthService` (BCrypt), `TaskApiController`/`StatsApiController` → `ServiceClientSupport` (RestClient on JDK HttpClient, passes status/body through, adds `X-User-Id`), `GlobalExceptionHandler` (`ApiError`). Public: `/api/auth/**`, `/api/ping`, `/actuator/health`. |
+| gateway (x2) | `backend/gateway` | 8080 | Applied skill `jwt-auth-spring-boot`: `config/SecurityConfig`, `security/JwtAuthenticationFilter`, `JwtService` (HS256, `app.jwt.expiration` default 60m, injectable `Clock`, sub=userId, claim username), `JwtProperties` (base64 secret ≥32 bytes, fail fast), `RestAuthenticationEntryPoint` (401 ProblemDetail + `WWW-Authenticate: Bearer`), `RestAccessDeniedHandler` (403), `AuthService` (BCrypt 10, dummy hash for unknown users, register and login both return `{token, tokenType, expiresIn, user}`), `TaskApiController`/`StatsApiController` → `ServiceClientSupport` (RestClient on JDK HttpClient, passes status/body through, sets `X-User-Id` from the JWT, never copies client headers), `GlobalExceptionHandler` (`ApiError`; login 401 as ProblemDetail). Public: `/api/auth/**`, `/api/ping`, `/actuator/health`. Tests: `./mvnw test` (20, H2, no infra needed). |
 | task-service | `backend/task-service` | 8081 | layered: `web/TaskController` → `service/TaskService` → `repository/TaskRepository`, `mapper/TaskMapper`, `dto/*`, `client/PriorityClient`, `messaging/TaskEventPublisher` (Rabbit + Kafka, best effort). Other users' tasks → 404. No `@Transactional` on purpose: each save commits before events are published. |
 | notification-service | `backend/notification-service` | 8082 | `RabbitConfig` (declares queue + binding `task.#`), `TaskNotificationListener` → `SimpMessagingTemplate`, `StompAuthChannelInterceptor` (JWT on CONNECT, own topic only on SUBSCRIBE, SEND rejected). Plain WebSocket, no SockJS. |
 | stats-service | `backend/stats-service` | 8083 | `TaskEventsConsumer` (`ConsumerSeekAware` → seekToBeginning), `StatsStore` (per-user state, skips already-applied offsets per partition so replays are idempotent). |
@@ -53,7 +53,7 @@ Java 17 (do **not** switch to 21), Spring Boot **4.2.0** (Spring 7, Security 7, 
 ```bash
 docker compose up -d                                  # infra only (dev from IntelliJ)
 docker compose --profile app up -d --build            # full system → http://localhost
-./scripts/smoke.sh                                    # E2E: 22 checks incl. FaaS, WebSocket notification, Kafka stats
+./scripts/smoke.sh                                    # E2E: 38 checks incl. JWT (401/expired/tampered/forged X-User-Id), FaaS, WebSocket, Kafka stats
 docker compose --profile app down
 ```
 
@@ -67,7 +67,8 @@ docker compose --profile app down
 
 - Java 17, package `com.todo.<service>`; sub-packages `config`, `web`, `service`, `repository`, `domain`, `dto`, `mapper`, `client`, `messaging`, `security`, `error`.
 - Internal services are only reachable through the gateway or messaging; the user id always comes from the validated JWT (`X-User-Id` downstream), never from the client.
-- Errors are JSON `ApiError {status, error, message, fieldErrors, timestamp}` in the gateway and task-service.
+- Errors are JSON `ApiError {status, error, message, fieldErrors, timestamp}` in the gateway and task-service, except
+  authentication errors (401/403), which are RFC 9457 ProblemDetail `{title, status, detail, instance}` as the skill prescribes.
 - Non-critical dependencies degrade gracefully: FaaS → LOW, RabbitMQ/Kafka publish failures → log a warning, downstream service down → 503.
 - Frontend remotes inject their CSS via `<style>` with a class prefix (`tm-`, `nm-`) and use the shell's CSS variables.
 - Comments only where a concept is demonstrated (why Kafka vs RabbitMQ, JWT in STOMP CONNECT, replay on start...).
@@ -83,8 +84,10 @@ docker compose --profile app down
 
 ## Known limitations
 
-- Spring `contextLoads` tests need running infrastructure, so builds use `-DskipTests`; verification is end-to-end (`smoke.sh`).
+- Spring `contextLoads` tests of task-, stats- and notification-service need running infrastructure, so builds use `-DskipTests`;
+  the gateway tests (H2) and `StompAuthChannelInterceptorTest` run without it. Main verification is end-to-end (`smoke.sh`).
 - `ddl-auto=update` instead of migrations; gateway and task-service share one database (separate tables) for simplicity.
 - stats-service state is in memory (rebuilt from Kafka on start); a single stats-service instance is assumed.
 - The JWT is kept in localStorage (simple; vulnerable to XSS in a real product); there are no refresh tokens and logout is client-side only.
-- Dev secret defaults are in the config; set `JWT_SECRET` for anything beyond a local demo.
+- Dev secret defaults are in the config (the gateway logs a warning); set `JWT_SECRET=$(openssl rand -base64 48)` for anything beyond a local demo.
+- The STOMP session is authenticated once at CONNECT: an open WebSocket stays open after the token expires.

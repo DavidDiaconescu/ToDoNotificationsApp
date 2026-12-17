@@ -12,7 +12,11 @@ import java.time.Duration;
 /**
  * Forwards a request to an internal microservice and returns its response unchanged
  * (status code, content type and body), so errors such as 400/404 propagate to the caller.
- * The authenticated user is passed downstream in the X-User-Id header.
+ *
+ * Trust boundary: the downstream request is built from scratch, so no client header is ever copied.
+ * X-User-Id is set here from the verified JWT principal; a forged X-User-Id sent by the browser never
+ * reaches task-service or stats-service. Internal services trust this header only because nginx does
+ * not route to them: the gateway is their only HTTP caller.
  */
 public abstract class ServiceClientSupport {
 

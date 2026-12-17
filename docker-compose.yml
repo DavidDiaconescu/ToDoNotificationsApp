@@ -4,8 +4,9 @@
 
 name: todo-notifications
 
-# One secret for everything that issues or validates JWTs (both gateways + notification-service)
-x-jwt-secret: &jwt-secret ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+# One secret for everything that issues or validates JWTs (both gateways + notification-service).
+# base64, >= 32 bytes after decoding. Override for anything beyond a local demo: JWT_SECRET=$(openssl rand -base64 48)
+x-jwt-secret: &jwt-secret ${JWT_SECRET:-ZGV2LW9ubHktand0LXNlY3JldC1ETy1OT1QtVVNFLUlOLVBST0RVQ1RJT04hIQ==}
 
 x-spring-healthcheck: &spring-healthcheck
   interval: 10s

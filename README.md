@@ -14,7 +14,7 @@ Everything runs with Docker Compose.
 
 | Flow | Path |
 |---|---|
-| Login | browser → nginx → gateway → Postgres (`app_user`, BCrypt) → JWT (HS256, 24h) |
+| Login | browser → nginx → gateway → Postgres (`app_user`, BCrypt) → JWT (HS256, 60 min) |
 | Create task | browser → nginx → gateway (JWT → `X-User-Id`) → task-service → **Azure Function** `computePriority` → Postgres |
 | Notification | task-service → **RabbitMQ** `task.notifications` → `notifications.queue` → notification-service → **WebSocket/STOMP** `/topic/notifications/{userId}` → browser |
 | Statistics | task-service → **Kafka** `task-events` (key = userId) → stats-service (in-memory, replayed from the log on start) → `GET /api/stats` |
@@ -43,7 +43,7 @@ Prerequisites: Docker Desktop. For development outside Docker you also need Java
 ```bash
 docker compose --profile app up -d --build     # first build takes a few minutes
 open http://localhost                           # register, then add tasks
-./scripts/smoke.sh                              # end-to-end test (22 checks)
+./scripts/smoke.sh                              # end-to-end test (38 checks)
 docker compose --profile app down               # stop (data stays in the postgres volume)
 ```
 
@@ -78,13 +78,14 @@ use `API_TARGET=http://localhost WS_TARGET=http://localhost npm run dev`.
 ## REST API (public, through nginx)
 
 All endpoints except `auth`, `ping` and health need `Authorization: Bearer <token>`. Errors are JSON:
-`{status, error, message, fieldErrors, timestamp}`.
+`{status, error, message, fieldErrors, timestamp}`; authentication errors (401/403) are RFC 9457 ProblemDetail
+`{title, status, detail, instance}` with `WWW-Authenticate: Bearer` (or `Bearer error="invalid_token"` when a bad token was sent).
 
 | Method | Path | Body | Responses |
 |---|---|---|---|
-| POST | `/api/auth/register` | `{username, password}` | 201 `{userId, username}`, 400, 409 |
-| POST | `/api/auth/login` | `{username, password}` | 200 `{token, userId, username}`, 400, 401 |
-| GET | `/api/me` | | 200 `{userId, username}`, 401 |
+| POST | `/api/auth/register` | `{username, password}` | 201 `{token, tokenType, expiresIn, user: {id, username}}`, 400, 409 |
+| POST | `/api/auth/login` | `{username, password}` | 200 `{token, tokenType, expiresIn, user: {id, username}}`, 400, 401 (same body for unknown user and wrong password) |
+| GET | `/api/me` | | 200 `{id, username}`, 401 |
 | GET | `/api/ping` | | 200 `{status, instance}` (shows which gateway answered) |
 | GET | `/api/tasks` | | 200 list (open first, then by deadline) |
 | GET | `/api/tasks/{id}` | | 200, 404 |

@@ -1,0 +1,32 @@
+package com.todo.gateway.security;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.AuthenticationEntryPoint;
+import org.springframework.stereotype.Component;
+
+import java.io.IOException;
+
+/** 401 for unauthenticated requests to protected routes: ProblemDetail body + WWW-Authenticate (RFC 6750). */
+@Component
+public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
+
+    private final ProblemResponseWriter writer;
+
+    public RestAuthenticationEntryPoint(ProblemResponseWriter writer) {
+        this.writer = writer;
+    }
+
+    @Override
+    public void commence(HttpServletRequest request, HttpServletResponse response,
+                         AuthenticationException authException) throws IOException {
+        boolean invalidToken = request.getAttribute(JwtAuthenticationFilter.INVALID_TOKEN_ATTRIBUTE) != null;
+        response.setHeader(HttpHeaders.WWW_AUTHENTICATE,
+                invalidToken ? "Bearer error=\"invalid_token\"" : "Bearer");
+        writer.write(request, response, HttpStatus.UNAUTHORIZED,
+                invalidToken ? "The access token is invalid or expired" : "Authentication is required");
+    }
+}

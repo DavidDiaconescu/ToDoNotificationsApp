@@ -1,5 +1,9 @@
 package com.todo.gateway.security;
 
-/** The principal put into the SecurityContext once a JWT has been validated. */
-public record AuthenticatedUser(Long userId, String username) {
+/**
+ * The authenticated principal, built only from a verified token's claims.
+ * Controllers receive it with {@code @AuthenticationPrincipal AuthenticatedUser user};
+ * its id is what the gateway forwards to internal services as X-User-Id.
+ */
+public record AuthenticatedUser(Long id, String username) {
 }

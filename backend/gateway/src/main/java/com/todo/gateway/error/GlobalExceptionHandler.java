@@ -4,6 +4,7 @@ import com.todo.gateway.auth.InvalidCredentialsException;
 import com.todo.gateway.auth.UsernameTakenException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
@@ -47,9 +48,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiError.of(409, "Conflict", e.getMessage()));
     }
 
+    /**
+     * Failed login: RFC 9457 ProblemDetail like the other 401s (written by RestAuthenticationEntryPoint).
+     * The body is identical for an unknown user and a wrong password. No WWW-Authenticate here: this 401
+     * comes from the login controller, not from a missing or invalid token.
+     */
     @ExceptionHandler(InvalidCredentialsException.class)
-    ResponseEntity<ApiError> unauthorized(InvalidCredentialsException e) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiError.of(401, "Unauthorized", e.getMessage()));
+    ProblemDetail unauthorized(InvalidCredentialsException e) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, e.getMessage());
+        problem.setTitle("Unauthorized");
+        return problem;
     }
 
     /** A downstream microservice is unreachable. */

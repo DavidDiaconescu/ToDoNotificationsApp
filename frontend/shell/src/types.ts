@@ -6,8 +6,14 @@ export type RemoteProps = {
   apiBaseUrl: string
 }
 
+/**
+ * The client-side session: the JWT returned by login/register plus the user it belongs to.
+ * The server trusts only the token's signature, never the userId stored here.
+ */
 export type Session = {
   token: string
+  /** Epoch milliseconds after which the gateway no longer accepts the token. */
+  expiresAt: number
   userId: number
   username: string
 }

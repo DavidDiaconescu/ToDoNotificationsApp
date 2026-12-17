@@ -24,7 +24,7 @@ public class AuthController {
 
     @PostMapping("/api/auth/register")
     @ResponseStatus(HttpStatus.CREATED)
-    public UserResponse register(@Valid @RequestBody RegisterRequest request) {
+    public AuthResponse register(@Valid @RequestBody RegisterRequest request) {
         return authService.register(request);
     }
 
@@ -36,6 +36,6 @@ public class AuthController {
     /** Protected: returns the user encoded in the JWT (used by the shell to check a stored token). */
     @GetMapping("/api/me")
     public UserResponse me(@AuthenticationPrincipal AuthenticatedUser user) {
-        return new UserResponse(user.userId(), user.username());
+        return new UserResponse(user.id(), user.username());
     }
 }
