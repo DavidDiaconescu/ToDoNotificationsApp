@@ -73,6 +73,14 @@ docker compose --profile app down
 - Comments only where a concept is demonstrated (why Kafka vs RabbitMQ, JWT in STOMP CONNECT, replay on start...).
 - Work in small steps: build → run → verify with real requests (`smoke.sh`, curl, browser) → commit. Do not push. Ask before deleting files.
 
+## Skills
+
+- `jwt-auth-spring-boot` (`.agents/skills/jwt-auth-spring-boot`, symlinked from `.claude/skills/`): the course "tutorial" skill,
+  copied unmodified from https://github.com/DavidDiaconescu/jwt-auth-spring-boot-skill. Use it (Implement mode) for anything
+  about JWT, login, 401/403 or password hashing. Its concept lives here in the gateway (`security/*`, `config/SecurityConfig`,
+  `auth/AuthService`), in notification-service (`StompAuthChannelInterceptor`) and in the shell (`api.ts`, `auth/session.ts`).
+  Do not edit the skill files here; change them in the skill repo and copy them again.
+
 ## Known limitations
 
 - Spring `contextLoads` tests need running infrastructure, so builds use `-DskipTests`; verification is end-to-end (`smoke.sh`).
