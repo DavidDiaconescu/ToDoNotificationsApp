@@ -41,7 +41,8 @@ Diagrams: `docs/c4/*.puml` (context, container, gateway + task-service component
 
 Messaging contract:
 - RabbitMQ: topic exchange `task.notifications`, routing keys `task.created|updated|completed|deleted`, queue `notifications.queue` bound with `task.#`. Payload `TaskNotification {type, taskId, userId, title, message, timestamp}` as JSON (`JacksonJsonMessageConverter`).
-- Kafka: topic `task-events` (3 partitions, RF 1, `retention.ms=-1`, declared by both producer and consumer), key = userId, value `TaskEvent {eventType: TASK_CREATED|UPDATED|COMPLETED|DELETED, taskId, userId, priority, timestamp}` (`JacksonJsonSerializer`, no type headers). Consumer group `stats-service`.
+- Kafka: topic `task-events` (3 partitions, RF 1, `retention.ms=-1`, declared by both producer and consumer with
+  `spring.kafka.admin.modify-topic-configs=true`; broker auto-create disabled; log in volume `kafka-data`), key = userId, value `TaskEvent {eventType: TASK_CREATED|UPDATED|COMPLETED|DELETED, taskId, userId, priority, timestamp}` (`JacksonJsonSerializer`, no type headers). Consumer group `stats-service`.
 - Cross-MFE window events: `tasks:changed` (notifications-mfe → tasks-mfe reloads), `auth:unauthorized` (any 401 → shell logs out).
 
 ## Tech stack (actual versions)
