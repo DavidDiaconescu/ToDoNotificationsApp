@@ -1,11 +1,12 @@
 @startuml seq-login
-title Register, login and an authenticated request (JWT)
+title Register / login (JWT issuing) and an authenticated request
 
 actor User
 participant "Shell\n(browser)" as shell
 participant "nginx" as nginx
 participant "Gateway\n(any instance)" as gateway
 participant "AuthService" as auth
+participant "JwtService" as jwt
 database "PostgreSQL\napp_user" as db
 
 == Register ==
@@ -18,8 +19,9 @@ auth -> db : exists by username?
 alt username taken
     auth --> shell : 409 Conflict
 else new user
-    auth -> db : INSERT (BCrypt password hash)
-    auth --> shell : 201 {userId, username}
+    auth -> db : INSERT (BCrypt(10) hash, never the raw password)
+    auth -> jwt : issue(userId, username)
+    auth --> shell : 201 {token, tokenType: Bearer, expiresIn: 3600, user}
 end
 
 == Login ==
@@ -27,22 +29,27 @@ shell -> nginx : POST /api/auth/login
 nginx -> gateway : round-robin
 gateway -> auth : login()
 auth -> db : find by username
-alt wrong username or password
-    auth --> shell : 401 Unauthorized
+auth -> auth : BCrypt matches(password, hash)\n(dummy hash when the user does not exist:\nsame time, same answer)
+alt unknown user or wrong password
+    auth --> shell : 401 ProblemDetail "Invalid username or password"
 else ok
-    auth -> auth : JwtService.generateToken\n(HS256, sub=userId, username, exp=24h)
-    auth --> shell : 200 {token, userId, username}
-    shell -> shell : store session in localStorage
+    auth -> jwt : issue(userId, username)
+    jwt -> jwt : HS256 sign {sub=userId, username, iat, exp=iat+60 min}\nwith JWT_SECRET
+    auth --> shell : 200 {token, tokenType, expiresIn, user}
+    shell -> shell : localStorage todo.session =\n{token, expiresAt, userId, username}
 end
 
 == Any protected request (e.g. GET /api/tasks) ==
 shell -> nginx : GET /api/tasks\nAuthorization: Bearer <jwt>
 nginx -> gateway : round-robin (may be the other instance:\nsame secret, no server-side session)
-gateway -> gateway : JwtAuthenticationFilter validates signature + expiry
-alt invalid / expired
-    gateway --> shell : 401 -> shell fires auth:unauthorized -> login page
+gateway -> jwt : JwtAuthenticationFilter: verify(token)\n(signature + expiry)
+alt no token
+    gateway --> shell : 401 ProblemDetail, WWW-Authenticate: Bearer
+else tampered / expired / other key
+    gateway --> shell : 401, WWW-Authenticate: Bearer error="invalid_token"
+    shell -> shell : auth:unauthorized -> clear session -> login page
 else valid
-    gateway -> gateway : principal = AuthenticatedUser(userId, username)
-    gateway --> shell : forwards to task-service with X-User-Id (see next diagram)
+    gateway -> gateway : principal = AuthenticatedUser(id, username)
+    gateway --> shell : forwards to task-service with X-User-Id = principal.id\n(see create-task diagram)
 end
 @enduml

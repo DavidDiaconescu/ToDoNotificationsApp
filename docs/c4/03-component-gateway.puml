@@ -1,5 +1,6 @@
 @startuml component-gateway
 ' C4 Level 3 - Components of the API Gateway. Package com.todo.gateway
+' Security classes follow the jwt-auth-spring-boot skill (references/spring-boot-implementation.md).
 !include <C4/C4_Component>
 
 title Component Diagram - API Gateway (gateway-1 / gateway-2)
@@ -10,36 +11,38 @@ Container(taskService, "Task Service", "Spring Boot", "Internal /tasks API")
 Container(statsService, "Stats Service", "Spring Boot", "Internal /stats API")
 
 Container_Boundary(gateway, "API Gateway") {
-    Component(securityConfig, "SecurityConfig", "Spring Security filter chain", "Stateless, CSRF off. Public: /api/auth/*, /api/ping, /actuator/health. Rest: authenticated, 401 otherwise")
-    Component(jwtFilter, "JwtAuthenticationFilter", "OncePerRequestFilter", "Bearer token -> AuthenticatedUser(userId, username) in the SecurityContext")
-    Component(jwtService, "JwtService", "jjwt", "Issues/validates HS256 tokens: sub=userId, username, 24h expiry")
+    Component(securityConfig, "SecurityConfig", "Spring Security filter chain", "Stateless, CSRF off. Public: /api/auth/**, /api/ping, /actuator/health, /error. Everything else: authenticated")
+    Component(jwtFilter, "JwtAuthenticationFilter", "OncePerRequestFilter (not a bean)", "Bearer token -> AuthenticatedUser(id, username) in the SecurityContext; marks invalid tokens; skips public routes")
+    Component(jwtService, "JwtService + JwtProperties", "jjwt 0.13, injectable Clock", "HS256, sub=userId, claim username, exp = 60 min. Secret: base64 >= 32 bytes from JWT_SECRET, checked at startup")
+    Component(entryPoint, "RestAuthenticationEntryPoint / RestAccessDeniedHandler", "ProblemResponseWriter", "401 / 403 as RFC 9457 ProblemDetail; 401 adds WWW-Authenticate: Bearer [error='invalid_token']")
 
-    Component(authController, "AuthController", "REST", "POST /api/auth/register, POST /api/auth/login, GET /api/me")
-    Component(authService, "AuthService", "Service", "BCrypt hashing, unique usernames, login")
-    Component(userRepo, "AppUserRepository", "Spring Data JPA", "AppUser entity")
+    Component(authController, "AuthController", "REST", "POST /api/auth/register (201), POST /api/auth/login, GET /api/me")
+    Component(authService, "AuthService", "Service", "BCrypt(10); same 401 and one BCrypt check for unknown user and wrong password; returns {token, tokenType, expiresIn, user}")
+    Component(userRepo, "AppUserRepository", "Spring Data JPA", "AppUser (passwordHash)")
 
-    Component(taskApi, "TaskApiController", "REST", "/api/tasks CRUD (mirrors task-service)")
+    Component(taskApi, "TaskApiController", "REST", "/api/tasks CRUD; user from @AuthenticationPrincipal")
     Component(statsApi, "StatsApiController", "REST", "GET /api/stats")
     Component(pingController, "PingController", "REST", "GET /api/ping -> instance name (load balancing demo)")
-    Component(clients, "TaskServiceClient / StatsServiceClient", "RestClient (ServiceClientSupport)", "Forward with X-User-Id; pass status + body through")
-    Component(errors, "GlobalExceptionHandler", "@RestControllerAdvice", "400 / 401 / 409 / 503 as ApiError JSON")
+    Component(clients, "TaskServiceClient / StatsServiceClient", "RestClient (ServiceClientSupport)", "New request per call: sets X-User-Id from the principal, copies no client header; passes status + body through")
+    Component(errors, "GlobalExceptionHandler", "@RestControllerAdvice", "400 / 409 / 503 as ApiError; failed login 401 as ProblemDetail")
 }
 
-Rel(nginx, securityConfig, "HTTP request", "HTTP")
+Rel(nginx, securityConfig, "HTTP request", "REST + JWT")
 Rel(securityConfig, jwtFilter, "Runs")
-Rel(jwtFilter, jwtService, "Validates token")
+Rel(jwtFilter, jwtService, "verify(token)")
+Rel(securityConfig, entryPoint, "No / invalid token, or forbidden")
 Rel(securityConfig, authController, "Dispatches")
 Rel(securityConfig, taskApi, "Dispatches (authenticated)")
 Rel(securityConfig, statsApi, "Dispatches (authenticated)")
 Rel(securityConfig, pingController, "Dispatches")
 Rel(authController, authService, "Uses")
 Rel(authService, userRepo, "Uses")
-Rel(authService, jwtService, "Issues token")
+Rel(authService, jwtService, "issue(userId, username)")
 Rel(userRepo, postgres, "Reads/writes", "JDBC")
 Rel(taskApi, clients, "Uses")
 Rel(statsApi, clients, "Uses")
-Rel(clients, taskService, "Calls", "HTTP/JSON")
-Rel(clients, statsService, "Calls", "HTTP/JSON")
+Rel(clients, taskService, "Calls", "REST + X-User-Id")
+Rel(clients, statsService, "Calls", "REST")
 
 SHOW_LEGEND()
 @enduml

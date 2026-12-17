@@ -24,7 +24,10 @@ what a "notify the user now" message needs. Kafka keeps an ordered, durable *log
 re-read. stats-service keeps no database: on every start it replays `task-events` from the beginning and rebuilds
 its counters.
 
-More diagrams (PlantUML sources in `docs/c4` and `docs/uml`, rendered in `docs/images`):
+Full architecture documentation (requirements mapping, security and trust boundary, RabbitMQ vs Kafka, failure
+behaviour, limitations): **[docs/DOCUMENTATION.md](docs/DOCUMENTATION.md)**. Presentation runbook: [docs/DEMO.md](docs/DEMO.md).
+
+More diagrams (PlantUML sources in `docs/c4` and `docs/uml`, rendered as PNG and SVG in `docs/images`):
 [system context](docs/images/system-context.png) ·
 [containers](docs/images/container.png) ·
 [gateway components](docs/images/component-gateway.png) ·
@@ -32,6 +35,8 @@ More diagrams (PlantUML sources in `docs/c4` and `docs/uml`, rendered in `docs/i
 [login sequence](docs/images/seq-login.png) ·
 [create task → notification](docs/images/seq-create-task-notification.png) ·
 [create task → stats](docs/images/seq-create-task-stats.png) ·
+[load balancing / failover](docs/images/seq-load-balancing.png) ·
+[deployment](docs/images/deployment.png) ·
 [task-service classes](docs/images/class-task-service.png)
 
 ## Run

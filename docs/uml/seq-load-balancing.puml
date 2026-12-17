@@ -1,0 +1,35 @@
+@startuml seq-load-balancing
+title Load balancing and failover (nginx round-robin over two gateway instances)
+
+actor User
+participant "nginx\nupstream gateway" as nginx
+participant "gateway-1" as g1
+participant "gateway-2" as g2
+
+== Both instances up: round-robin ==
+User -> nginx : GET /api/ping
+nginx -> g1 : request 1
+g1 --> User : {"instance":"gateway-1"}
+User -> nginx : GET /api/ping
+nginx -> g2 : request 2
+g2 --> User : {"instance":"gateway-2"}
+User -> nginx : GET /api/tasks (Bearer jwt issued by gateway-1)
+nginx -> g1 : request 3
+g1 --> User : 200
+User -> nginx : GET /api/tasks (same jwt)
+nginx -> g2 : request 4
+g2 -> g2 : verifies the token with the shared JWT_SECRET\n(no session, no sticky sessions needed)
+g2 --> User : 200
+
+== docker stop gateway-1 ==
+note over g1 #FFCCCC : stopped
+User -> nginx : GET /api/tasks
+nginx ->x g1 : connect (proxy_connect_timeout 2s)\nfails: timeout / connection error
+nginx -> g2 : proxy_next_upstream: retry on the next server
+g2 --> User : 200 (the user only notices a short delay)
+nginx -> nginx : marks gateway-1 unavailable for a while\n(next requests go straight to gateway-2)
+
+== docker start gateway-1 ==
+note over g1 #CCFFCC : running again
+nginx -> g1 : "resolve": container IP re-resolved via Docker DNS,\nround-robin resumes
+@enduml

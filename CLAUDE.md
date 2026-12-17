@@ -21,8 +21,8 @@ Browser ──► nginx :80 ──┬─ /                   ► shell (MF host)
 ```
 
 Diagrams: `docs/c4/*.puml` (context, container, gateway + task-service components), `docs/uml/*.puml`
-(login, create→notification, create→stats sequences, task-service class diagram). Render with
-`./scripts/render-docs.sh` → `docs/images/*.png`. **Update the diagrams when the architecture changes.**
+(login, create→notification, create→stats, load-balancing/failover sequences, deployment, task-service class diagram).
+Render with `./scripts/render-docs.sh` → `docs/images/*.png|svg`. Write-up: `docs/DOCUMENTATION.md`; runbook: `docs/DEMO.md`. **Update the diagrams when the architecture changes.**
 
 ## Services
 

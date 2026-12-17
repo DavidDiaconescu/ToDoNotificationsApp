@@ -1,0 +1,70 @@
+@startuml deployment
+title Deployment - Docker Compose on one host (docker compose --profile app up -d)
+
+skinparam nodesep 25
+skinparam ranksep 40
+
+node "Developer machine (MacBook Air M3, Docker Desktop)" as host {
+  actor "Browser" as browser
+
+  node "Docker network todo-notifications_default\n(service names resolved by Docker DNS 127.0.0.11)" as net {
+    node "nginx\nnginx:alpine\nhost :80" as nginx
+
+    package "Frontend (node:26-alpine build -> nginx)" {
+      node "shell\ntodo/shell :80" as shell
+      node "tasks-mfe\ntodo/tasks-mfe :80" as tasks
+      node "notifications-mfe\ntodo/notifications-mfe :80" as notifs
+    }
+
+    package "Backend (maven build -> eclipse-temurin:17-jre)" {
+      node "gateway-1\ntodo/gateway :8080" as g1
+      node "gateway-2\ntodo/gateway :8080" as g2
+      node "task-service\ntodo/task-service :8081" as ts
+      node "notification-service\ntodo/notification-service :8082" as ns
+      node "stats-service\ntodo/stats-service :8083" as ss
+    }
+
+    node "priority-function\nazure-functions/node:4-node20\n(linux/amd64 via Rosetta)\n:80, host :7071" as fn
+
+    package "Infrastructure (always on, no profile)" {
+      database "postgres\npostgres:16\nhost :5433" as pg
+      queue "rabbitmq\nrabbitmq:3-management\nhost :5672, :15672" as mq
+      queue "kafka\napache/kafka:3.9.0 KRaft\n:19092 (docker), host :9092" as kf
+    }
+  }
+
+  storage "volume postgres-data" as pgvol
+  storage "volume kafka-data" as kfvol
+}
+
+browser --> nginx : HTTP / WebSocket :80
+nginx --> shell
+nginx --> tasks
+nginx --> notifs
+nginx --> g1 : /api round-robin
+nginx --> g2 : /api round-robin
+nginx --> ns : /ws
+g1 --> ts
+g2 --> ts
+g1 --> ss
+g2 --> ss
+g1 --> pg
+g2 --> pg
+ts --> pg
+ts --> fn
+ts --> mq
+ts --> kf
+mq --> ns
+kf --> ss
+pg -- pgvol
+kf -- kfvol
+
+note bottom of net
+  Profile "app": every service except postgres, rabbitmq, kafka.
+  gateway-1 and gateway-2 run the same image; they differ only in INSTANCE_NAME.
+  One JWT_SECRET (YAML anchor) for gateway-1, gateway-2 and notification-service.
+  Start order via depends_on + healthchecks: infra -> function -> services -> gateways -> nginx.
+  Host ports for postgres, rabbitmq, kafka and the function exist only for development and demos;
+  the Spring services publish no host port.
+end note
+@enduml
